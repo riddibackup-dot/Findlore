@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Findlore</title>
+  <meta name="description" content="Our shared map of places to try in Bangalore.">
+  <meta name="theme-color" content="#FFFBF5">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="vendor/maplibre-gl.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app" id="app">
+
+    <!-- Header: search and actions (desktop shows the logo and Add here) -->
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark" data-icon="map-pin-pin"></span>Findlore</div>
+      <label class="search">
+        <span data-icon="search"></span>
+        <input id="search" type="search" placeholder="Search places, cuisines, areas" autocomplete="off">
+      </label>
+      <button class="icon-btn" id="open-filters" aria-label="Filters"><span data-icon="adjustments-horizontal"></span><span class="dot" id="filter-dot" hidden></span></button>
+      <button class="btn primary desktop-only" id="add-desktop"><span data-icon="plus"></span>Add a place</button>
+      <button class="icon-btn" id="open-settings" aria-label="Settings"><span data-icon="settings"></span></button>
+    </header>
+
+    <!-- Quick filter chips -->
+    <div class="chips" id="quick-chips" role="toolbar" aria-label="Quick filters"></div>
+
+    <main class="main">
+      <!-- List panel -->
+      <section class="panel" id="list-panel" aria-label="Places list">
+        <div class="list-head">
+          <h2 id="list-title">Places</h2>
+          <button class="link" id="sort-btn"><span data-icon="arrows-sort"></span><span id="sort-label">A to Z</span></button>
+        </div>
+        <button class="banner warn" id="needs-banner" hidden>
+          <span class="mini-art" id="needs-art"></span>
+          <span id="needs-text"></span>
+          <span data-icon="chevron-right" class="push"></span>
+        </button>
+        <ul class="list" id="list"></ul>
+        <div class="empty" id="empty" hidden></div>
+      </section>
+
+      <!-- Map -->
+      <section class="map-wrap" id="map-panel" aria-label="Map">
+        <div id="map"></div>
+        <div class="pick-hint" id="pick-hint" hidden>
+          <span>Tap the map where <b id="pick-name"></b> is</span>
+          <button class="btn small" id="pick-cancel">Cancel</button>
+        </div>
+        <div class="preview" id="preview" hidden></div>
+        <div class="map-error" id="map-error" hidden>The map couldn't load. Check your connection; the list still works.</div>
+      </section>
+    </main>
+
+    <!-- Mobile bottom navigation -->
+    <nav class="tabbar" aria-label="Views">
+      <button data-view="map" class="active"><span data-icon="map-2"></span>Map</button>
+      <button data-view="list"><span data-icon="list-details"></span>List</button>
+      <button data-view="add"><span data-icon="circle-plus"></span>Add</button>
+    </nav>
+  </div>
+
+  <!-- Bottom sheet used for place details, filters, add, settings -->
+  <div class="scrim" id="scrim" hidden></div>
+  <div class="sheet" id="sheet" role="dialog" aria-modal="true" hidden>
+    <div class="grabber"></div>
+    <div id="sheet-body"></div>
+  </div>
+
+  <!-- Welcome: who are you -->
+  <div class="welcome" id="welcome" hidden>
+    <div class="welcome-card">
+      <div id="welcome-art"></div>
+      <h1>Findlore</h1>
+      <p class="muted">Your places, one shared map</p>
+      <p class="label center">Who are you?</p>
+      <div class="who" id="who"></div>
+      <button class="btn primary block" id="welcome-go">Let's go</button>
+      <p class="muted small center">You can change names anytime in settings.</p>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+
+  <script src="vendor/maplibre-gl.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
