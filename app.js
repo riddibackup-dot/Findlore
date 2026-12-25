@@ -10,8 +10,7 @@ const BANGALORE = [77.5946, 12.9716];
 const MAP_STYLE = "https://tiles.openfreemap.org/styles/positron";
 
 const TYPES = {
-  "Eat":         { cls: "eat",  icon: "tools-kitchen-2" },
-  "Café":        { cls: "cafe", icon: "coffee" },
+  "Food":        { cls: "eat",  icon: "tools-kitchen-2" },
   "Activity":    { cls: "act",  icon: "confetti" },
   "Stroll":      { cls: "str",  icon: "walk" },
   "Sightseeing": { cls: "sig",  icon: "building-monument", short: "Sights" },
@@ -46,12 +45,22 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const icon = (name) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`;
-const typeOf = (p) => TYPES[p.type] || TYPES["Eat"];
+// Which drawing heads a place's details.
+const HERO = { coffee: "Café", pizza: "Pizza", burger: "Burger", beer: "Beer", soup: "Bowl", "bowl-chopsticks": "Bowl" };
+const heroFor = (p) => (p.type === "Food" ? HERO[iconFor(p)] || "Plate" : p.type);
+const typeOf = (p) => TYPES[toFoodType(p.type)] || TYPES["Food"];
+
+// Eat and Café used to be separate types; both are now "Food".
+const toFoodType = (t) => (t === "Eat" || t === "Café" ? "Food" : t);
+const isCafe = (p) => p.cafe || /coffee|caf[eé]|bakery|bakehouse|dessert|doughnut|yogurt|patisserie|cake|pastry/i.test(`${p.cuisine} ${p.name}`);
 
 function iconFor(p) {
   const c = `${p.cuisine} ${p.name}`.toLowerCase();
-  if (p.type === "Eat" || p.type === "Café") {
+  if (p.type === "Food") {
+    if (isCafe(p)) return "coffee";
     if (/pizza/.test(c)) return "pizza";
+    if (/burger/.test(c)) return "burger";
+    if (/brew|\bbar\b/.test(c)) return "beer";
     if (/ramen|noodle|broth/.test(c)) return "soup";
     if (/japanese|korean|asian|chinese|bao|burmese|malaysian|izakaya/.test(c)) return "bowl-chopsticks";
   }
@@ -62,13 +71,17 @@ function iconFor(p) {
 
 const saved = loadSaved();
 function loadSaved() {
-  const fallback = { names: ["Riddi", "Partner"], me: null, edits: {}, added: [], removed: [], sort: "az" };
-  try { return { ...fallback, ...(JSON.parse(localStorage.getItem(STORE_KEY)) || {}) }; }
+  const fallback = { names: ["Riddi", "Anand"], me: null, edits: {}, added: [], removed: [], sort: "az" };
+  try {
+    const s = { ...fallback, ...(JSON.parse(localStorage.getItem(STORE_KEY)) || {}) };
+    if (s.names[1] === "Partner") s.names[1] = "Anand";
+    return s;
+  }
   catch { return fallback; }
 }
 function persist() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(saved)); }
-  catch { toast("Couldn't save on this device. Export your places to keep them."); }
+  catch { toast("Couldn't save on this device. Download your places to keep them."); }
 }
 
 let base = [];
@@ -82,7 +95,8 @@ const filters = { status: "To visit", types: new Set(), prices: new Set(), area:
 
 function rebuild() {
   const removed = new Set(saved.removed);
-  all = base.filter((p) => !removed.has(p.id)).map((p) => ({ ...p, ...(saved.edits[p.id] || {}) })).concat(saved.added);
+  all = base.filter((p) => !removed.has(p.id)).map((p) => ({ ...p, ...(saved.edits[p.id] || {}) })).concat(saved.added)
+    .map((p) => (p.type === "Eat" || p.type === "Café" ? { ...p, type: "Food", cafe: p.cafe || p.type === "Café" } : p));
 }
 function update(id, patch) {
   const added = saved.added.find((p) => p.id === id);
@@ -173,24 +187,32 @@ function render() {
 }
 
 function renderChips() {
-  const st = (label) => `<button class="chip ${filters.status === label ? "on" : ""}" data-status="${label}">${label}</button>`;
-  const ty = Object.entries(TYPES).map(([t, m]) =>
-    `<button class="chip ${filters.types.has(t) ? "on" : ""}" data-type="${esc(t)}">${icon(m.icon)}${m.short || t}</button>`).join("");
-  $("#quick-chips").innerHTML = st("To visit") + st("Visited") + ty +
-    `<button class="chip ${filters.wanted ? "on" : ""}" data-wanted>${icon("heart")}Want to go</button>` +
-    `<button class="chip ${filters.nearKm ? "on" : ""}" data-near>${icon("current-location")}${filters.nearKm ? `Within ${filters.nearKm} km` : "Near me"}</button>`;
+  const st = (label) => `<button class="chip ${filters.status === label ? "on" : ""}" data-status="${label}" aria-pressed="${filters.status === label}">${label}</button>`;
+  $("#quick-chips").innerHTML = st("To visit") + st("Visited") +
+    `<button class="chip ${filters.wanted ? "on" : ""}" data-wanted aria-pressed="${filters.wanted}">${icon("heart")}Want to go</button>` +
+    `<button class="chip ${filters.nearKm ? "on" : ""}" data-near aria-pressed="${!!filters.nearKm}">${icon("current-location")}${filters.nearKm ? `Within ${filters.nearKm} km` : "Near me"}</button>`;
 }
 
-function rowHtml(p) {
+function rowHtml(p, { flag = true } = {}) {
   const m = typeOf(p);
   const d = fmtKm(distanceTo(p));
-  const sub = [p.cuisine || p.type, p.price !== "Unknown" ? p.price : "", !d ? shortArea(p.area) : ""].filter(Boolean).join(" · ");
-  const flag = p.lat == null ? `<span style="color:var(--warn-fg)">${icon("map-pin-question")}</span>` : "";
-  return `<li class="row" data-id="${p.id}">
+  const sub = [p.cuisine || p.type, shortArea(p.area)].filter(Boolean).join(" · ");
+  const noPin = flag && p.lat == null ? `<span class="no-pin" title="No location yet">${icon("map-pin-question")}</span>` : "";
+  return `<li><button class="row" data-id="${p.id}">
     <span class="tile t-${m.cls}">${icon(iconFor(p))}</span>
-    <div class="row-main"><div class="row-name">${esc(p.name)}</div><div class="row-sub">${esc(sub)}</div></div>
-    <div class="row-end">${p.wanted ? `<span class="heart">${icon("heart")}</span> ` : ""}${flag}${d ? `<div>${d}</div>` : ""}</div>
-  </li>`;
+    <span class="row-main"><span class="row-name">${esc(p.name)}</span><span class="row-sub">${esc(sub)}</span></span>
+    <span class="row-end"><span class="row-price">${p.wanted ? `<span class="heart">${icon("heart")}</span>` : ""}${noPin}${p.price !== "Unknown" ? esc(p.price) : ""}</span>${d ? `<span>${d}</span>` : ""}</span>
+  </button></li>`;
+}
+// A to Z lists get a letter before each group, so a long list is easier to scan.
+function rowsWithLetters(list) {
+  let last = "";
+  return list.map((p) => {
+    const c = p.name[0].toUpperCase(), letter = /[A-Z]/.test(c) ? c : "#";
+    const head = letter !== last ? `<li class="letter" aria-hidden="true">${letter}</li>` : "";
+    last = letter;
+    return head + rowHtml(p);
+  }).join("");
 }
 const shortArea = (a) => (a || "").split(/[(,;]/)[0].trim();
 
@@ -199,12 +221,13 @@ function renderList() {
   const what = filters.status === "All" ? "places" : filters.status.toLowerCase();
   $("#list-title").textContent = `${n} ${what}`;
   $("#sort-label").textContent = { az: "A to Z", near: "Nearest", recent: "Newest" }[saved.sort] || "A to Z";
-  $("#list").innerHTML = filtered.map(rowHtml).join("");
+  const byLetter = n > 20 && (saved.sort === "az" || (saved.sort === "near" && !myLocation));
+  $("#list").innerHTML = byLetter ? rowsWithLetters(filtered) : filtered.map((p) => rowHtml(p)).join("");
   const noPin = all.filter((p) => p.lat == null).length;
-  $("#needs-banner").hidden = noPin === 0;
+  $("#needs-banner").hidden = noPin === 0 || n === 0;
   $("#needs-text").textContent = `${noPin} place${noPin === 1 ? "" : "s"} need${noPin === 1 ? "s" : ""} a location`;
   $("#empty").hidden = n > 0;
-  if (!n) $("#empty").innerHTML = `${ART.empty()}<p><b>No places match these filters</b></p><p class="small">Try clearing a filter or searching for something else.</p><button class="btn small" data-clear>Clear filters</button>`;
+  if (!n) $("#empty").innerHTML = `${ART.empty()}<p class="empty-title">${filters.q ? `Nothing found for “${esc(filters.q)}”` : "No places match these filters"}</p><p class="small">${filters.q ? "Check the spelling, or try an area or a cuisine." : "Loosen a filter to see more places."}</p><button class="btn" data-clear>${filters.q ? "Clear search and filters" : "Clear filters"}</button>`;
 }
 
 /* ---------- Map ---------- */
@@ -215,11 +238,19 @@ let meMarker = null;
 
 function initMap() {
   if (!window.maplibregl) { $("#map-error").hidden = false; return; }
-  map = new maplibregl.Map({ container: "map", style: MAP_STYLE, center: BANGALORE, zoom: 11.3, attributionControl: { compact: true } });
+  // Some browsers have graphics acceleration off, which makes the map throw. The list must still work.
+  try { map = new maplibregl.Map({ container: "map", style: MAP_STYLE, center: BANGALORE, zoom: 11.3, attributionControl: { compact: true } }); }
+  catch (e) { console.warn("Map:", e); map = null; $("#map-error").hidden = false; return; }
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+  // Zoomed out, pins shrink to dots so they overlap less.
+  const sizePins = () => $("#map-panel").classList.toggle("far", map.getZoom() < 12.6);
+  map.on("zoom", sizePins); sizePins();
+  // Only show the warning if the map still hasn't loaded after a while.
+  // Single tiles or fonts can fail without the map being broken.
   let loaded = false;
-  map.on("load", () => { loaded = true; });
-  map.on("error", () => { if (!loaded) $("#map-error").hidden = false; });
+  map.on("load", () => { loaded = true; $("#map-error").hidden = true; });
+  map.on("error", (e) => console.warn("Map:", e?.error?.message || e));
+  setTimeout(() => { if (!loaded) $("#map-error").hidden = false; }, 15000);
   map.on("click", (e) => {
     if (pickingId) {
       update(pickingId, { lat: +e.lngLat.lat.toFixed(6), lng: +e.lngLat.lng.toFixed(6), approximate: false });
@@ -240,15 +271,18 @@ function renderPins() {
     let mk = markers.get(p.id);
     if (!mk) {
       const el = document.createElement("button");
+      el.className = "pin-wrap";
       el.setAttribute("aria-label", p.name);
+      el.appendChild(document.createElement("span"));
       el.addEventListener("click", (ev) => { ev.stopPropagation(); if (pickingId) return; select(p.id); });
       mk = new maplibregl.Marker({ element: el }).setLngLat([p.lng, p.lat]).addTo(map);
       markers.set(p.id, mk);
     }
     mk.setLngLat([p.lng, p.lat]);
     const el = mk.getElement();
-    el.className = cls;
-    el.innerHTML = icon(iconFor(p));
+    el.style.zIndex = p.id === selectedId ? "5" : "";
+    el.firstChild.className = cls;
+    el.firstChild.innerHTML = icon(iconFor(p));
   }
   for (const [id, mk] of markers) if (!keep.has(id)) { mk.remove(); markers.delete(id); }
 }
@@ -257,13 +291,14 @@ function select(id, { fly = false } = {}) {
   selectedId = id;
   renderPins(); renderPreview();
   const p = byId(id);
-  if (fly && map && p?.lat != null) map.flyTo({ center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), 13.5) });
+  if (fly && map && p?.lat != null) map.flyTo({ center: [p.lng, p.lat], zoom: Math.max(map.getZoom(), 13.5), offset: window.matchMedia("(min-width: 900px)").matches ? [-210, 0] : [0, 0] });
 }
 
 function renderPreview() {
   const p = selectedId && byId(selectedId);
   const box = $("#preview");
-  if (!p || pickingId) { box.hidden = true; return; }
+  $("#map-panel").classList.toggle("has-selection", !!p && !pickingId);
+  if (!p || pickingId || !filtered.some((x) => x.id === p.id)) { box.hidden = true; return; }
   const m = typeOf(p), d = fmtKm(distanceTo(p));
   box.innerHTML = `<span class="tile t-${m.cls}">${icon(iconFor(p))}</span>
     <div class="row-main"><div class="row-name">${esc(p.name)}</div><div class="row-sub">${esc([p.cuisine || p.type, p.price !== "Unknown" ? p.price : "", d].filter(Boolean).join(" · "))}</div></div>
@@ -296,7 +331,8 @@ function locateMe(then) {
 
 /* ---------- Sheets ---------- */
 
-function openSheet(html, onMount) {
+function openSheet(html, onMount, kind = "") {
+  $("#scrim").dataset.kind = kind;
   $("#sheet-body").innerHTML = html;
   $("#sheet").hidden = false; $("#scrim").hidden = false;
   $("#sheet").scrollTop = 0;
@@ -310,10 +346,10 @@ function openPlace(id) {
   select(id, { fly: true });
   const m = typeOf(p), d = fmtKm(distanceTo(p));
   const loc = p.lat == null
-    ? `<span style="color:var(--warn-fg)">${icon("map-pin-question")} No pin yet</span>`
+    ? `<span class="no-pin">${icon("map-pin-question")} No pin yet</span>`
     : p.approximate ? `${icon("map-pin")} Approximate pin (centre of the area)` : `${icon("map-pin-check")} Exact pin`;
   openSheet(`
-    <div class="hero t-${m.cls}">${ART.hero(p.type)}
+    <div class="hero t-${m.cls}">${ART.hero(heroFor(p))}
       <button class="hb l" data-close aria-label="Close">${icon("arrow-left")}</button>
       <button class="hb r ${p.wanted ? "on" : ""}" data-want aria-label="Want to go">${icon("heart")}</button>
     </div>
@@ -325,8 +361,8 @@ function openPlace(id) {
       <span class="tag ${p.status === "Visited" ? "visited" : "status"}">${esc(p.status)}</span>
       ${p.outOfBangalore ? `<span class="tag price">Out of Bangalore</span>` : ""}
     </div>
-    <div class="field"><label class="label" for="note">${icon("notes")} Note</label>
-      <textarea class="input" id="note" placeholder="What to order, when to go, who recommended it">${esc(p.note)}</textarea></div>
+    <div class="field"><label class="label" for="note">Note</label>
+      <textarea class="input quiet" id="note" rows="1" placeholder="Add what to order, or who recommended it">${esc(p.note)}</textarea></div>
     <div class="loc-line">${loc} <button class="link coral" data-fix>${p.lat == null ? "Add location" : "Fix location"}</button></div>
     <div class="meta"><span>Added by ${esc(p.addedBy || "—")}</span><span>${d ? `${d} away` : ""}</span></div>
     <div class="actions">
@@ -339,16 +375,16 @@ function openPlace(id) {
     $("[data-visited]", el).onclick = () => { const v = byId(id).status === "Visited" ? "To visit" : "Visited"; update(id, { status: v }); toast(v === "Visited" ? "Marked visited" : "Moved back to To visit"); openPlace(id); };
     $("[data-fix]", el).onclick = () => openFix(id);
     $("[data-edit]", el).onclick = () => openEditor(id);
-  });
+  }, "place");
 }
 
 function openFix(id) {
   const p = byId(id);
   openSheet(`
     <div class="sheet-head"><h3>Location for ${esc(p.name)}</h3><button class="icon-btn" data-close aria-label="Close">${icon("x")}</button></div>
-    <p class="muted small" style="margin-bottom:10px">Find the place in Google Maps, copy the link from the address bar, and paste it here. Shared short links (maps.app.goo.gl) don't include the spot, so open them first and copy the full link.</p>
-    <div class="field"><input class="input" id="loc-link" placeholder="https://www.google.com/maps/place/…" autocomplete="off"></div>
+    <div class="field"><label class="label" for="loc-link">Google Maps link</label><input class="input" id="loc-link" placeholder="https://www.google.com/maps/place/…" autocomplete="off"></div>
     <div id="loc-status"></div>
+    <details class="help"><summary>Where do I find the link?</summary><p>Open the place in Google Maps on a computer and copy the link from the address bar. Short links that start with maps.app.goo.gl don't include the spot, so open them first, then copy the full link.</p></details>
     <div class="sheet-foot">
       <button class="btn" data-pick>${icon("map-pin")} Tap on the map</button>
       <button class="btn primary" data-save>Save location</button>
@@ -372,7 +408,7 @@ function openFix(id) {
 
 function chipGroup(name, options, current, multi = false) {
   return `<div class="choice" data-group="${name}">${options.map((o) =>
-    `<button type="button" class="chip ${(multi ? current.has(o) : current === o) ? "on" : ""}" data-val="${esc(o)}">${esc(o)}</button>`).join("")}</div>`;
+    `<button type="button" class="chip ${(multi ? current.has(o) : current === o) ? "on" : ""}" data-val="${esc(o)}">${o === "Unknown" ? "Not sure" : esc(o)}</button>`).join("")}</div>`;
 }
 function typeGrid(current, multi = false) {
   return `<div class="type-grid" data-group="type">${Object.entries(TYPES).map(([t, m]) =>
@@ -395,16 +431,18 @@ function openFilters() {
     <div class="sheet-head"><h3>Filters</h3><button class="link coral" data-clearall>Clear all</button></div>
     <div class="field"><p class="label">Type</p>${typeGrid(draft.types, true)}</div>
     <div class="field"><p class="label">Price per person</p>${chipGroup("price", PRICES, draft.prices, true)}</div>
-    <div class="field"><p class="label">Status</p>${chipGroup("status", ["To visit", "Visited", "All"], draft.status)}</div>
-    <div class="field"><label class="label" for="f-area">Area</label>
-      <select class="input" id="f-area"><option value="">Anywhere</option>${AREA_FILTERS.map(([l]) => `<option ${draft.area === l ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
-    <div class="field"><label class="label" for="f-out">Day trips and places outside Bangalore</label>
-      <select class="input" id="f-out"><option value="all">Show them</option><option value="hide" ${draft.outside === "hide" ? "selected" : ""}>Hide them</option><option value="only" ${draft.outside === "only" ? "selected" : ""}>Only show them</option></select></div>
-    <label class="toggle"><span>${icon("heart")} Only places we both want to go</span><input type="checkbox" id="f-want" ${draft.wanted ? "checked" : ""}></label>
-    <div class="field" style="border-top:1px dashed var(--line);padding-top:10px">
-      <div class="range-row"><span class="label">Near me</span><span id="near-val">${draft.nearKm ? `${draft.nearKm} km` : "Off"}</span></div>
-      <input type="range" id="f-near" min="0" max="20" step="1" value="${draft.nearKm}">
-      <p class="muted small" id="near-help">${myLocation ? "Straight-line distance from where you are." : "Uses your location when you turn it on."}</p>
+    <div class="group">
+      <div class="two"><div class="field"><label class="label" for="f-area">Area</label>
+        <select class="input" id="f-area"><option value="">Anywhere</option>${AREA_FILTERS.map(([l]) => `<option ${draft.area === l ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
+      <div class="field"><label class="label" for="f-out">Outside Bangalore</label>
+        <select class="input" id="f-out"><option value="all">Show</option><option value="hide" ${draft.outside === "hide" ? "selected" : ""}>Hide</option><option value="only" ${draft.outside === "only" ? "selected" : ""}>Only these</option></select></div></div>
+      <div class="field"><div class="range-row"><label class="label" for="f-near">Near me</label><span id="near-val">${draft.nearKm ? `${draft.nearKm} km` : "Off"}</span></div>
+        <input type="range" id="f-near" min="0" max="20" step="1" value="${draft.nearKm}">
+        <p class="muted small" id="near-help">${myLocation ? "Straight-line distance from where you are." : "Uses your location when you turn it on."}</p></div>
+    </div>
+    <div class="group">
+      <div class="field"><p class="label">Status</p>${chipGroup("status", ["To visit", "Visited", "All"], draft.status)}</div>
+      <label class="toggle"><span>Only places marked Want to go</span><input type="checkbox" id="f-want" ${draft.wanted ? "checked" : ""}></label>
     </div>
     <div class="sheet-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" data-apply>Show places</button></div>`, (el) => {
     const getTypes = wireGroup(el, "type", true, count), getPrices = wireGroup(el, "price", true, count), getStatus = wireGroup(el, "status", false, count);
@@ -432,18 +470,18 @@ function clearFilters() {
 }
 
 function openEditor(id = null) {
-  const p = id ? byId(id) : { name: "", area: "", type: "Eat", price: "Unknown", cuisine: "", note: "" };
+  const p = id ? byId(id) : { name: "", area: "", type: "Food", price: "Unknown", cuisine: "", note: "" };
   openSheet(`
     <div class="sheet-head"><h3>${id ? "Edit place" : "Add a place"}</h3><button class="icon-btn" data-close aria-label="Close">${icon("x")}</button></div>
-    <div class="field"><label class="label" for="e-name">Name</label><input class="input" id="e-name" value="${esc(p.name)}" placeholder="Nomeli" autocomplete="off"></div>
-    <div class="field"><label class="label" for="e-area">Area</label><input class="input" id="e-area" value="${esc(p.area)}" placeholder="Indiranagar" autocomplete="off"></div>
-    ${id ? "" : `<div class="field"><label class="label" for="e-link">Google Maps link (optional, for an exact pin)</label><input class="input" id="e-link" placeholder="https://www.google.com/maps/place/…" autocomplete="off"></div>`}
+    <div class="two"><div class="field"><label class="label" for="e-name">Name</label><input class="input" id="e-name" value="${esc(p.name)}" placeholder="Nomeli" autocomplete="off"></div>
+    <div class="field"><label class="label" for="e-area">Area</label><input class="input" id="e-area" value="${esc(p.area)}" placeholder="Indiranagar" autocomplete="off"></div></div>
+    ${id ? "" : `<div class="field"><label class="label" for="e-link">Google Maps link, for an exact pin (optional)</label><input class="input" id="e-link" placeholder="https://www.google.com/maps/place/…" autocomplete="off"></div>`}
     <div id="e-status"></div>
     <div class="field"><p class="label">Type</p>${typeGrid(p.type)}</div>
     <div class="field"><p class="label">Price per person</p>${chipGroup("price", PRICES, p.price)}</div>
-    <div class="field"><label class="label" for="e-cuisine">Cuisine or kind of place</label><input class="input" id="e-cuisine" value="${esc(p.cuisine)}" placeholder="Café, matcha" autocomplete="off"></div>
-    <div class="field"><label class="label" for="e-note">Note</label><textarea class="input" id="e-note" placeholder="Aesthetic café, try the matcha">${esc(p.note)}</textarea></div>
-    <p class="small" id="e-error" style="color:#A3322A" hidden>Give the place a name first.</p>
+    <div class="group"><div class="field"><label class="label" for="e-cuisine">Cuisine or kind of place (optional)</label><input class="input" id="e-cuisine" value="${esc(p.cuisine)}" placeholder="Café, matcha" autocomplete="off"></div>
+    <div class="field"><label class="label" for="e-note">Note (optional)</label><textarea class="input" id="e-note" placeholder="Aesthetic café, try the matcha">${esc(p.note)}</textarea></div></div>
+    <p class="small error" id="e-error" role="alert" hidden>Give the place a name first.</p>
     <div class="sheet-foot">${id ? `<button class="btn danger" data-delete>${icon("trash")} Delete</button>` : ""}<button class="btn primary" data-save>${id ? "Save changes" : "Save place"}</button></div>`, (el) => {
     const getType = wireGroup(el, "type", false), getPrice = wireGroup(el, "price", false);
     const status = $("#e-status", el), link = $("#e-link", el), area = $("#e-area", el);
@@ -465,7 +503,7 @@ function openEditor(id = null) {
     $("[data-save]", el).onclick = () => {
       const name = $("#e-name", el).value.trim();
       if (!name) { $("#e-error", el).hidden = false; $("#e-name", el).focus(); return; }
-      const fields = { name, area: area.value.trim(), type: getType() || "Eat", price: getPrice() || "Unknown", cuisine: $("#e-cuisine", el).value.trim(), note: $("#e-note", el).value.trim() };
+      const fields = { name, area: area.value.trim(), type: getType() || "Food", price: getPrice() || "Unknown", cuisine: $("#e-cuisine", el).value.trim(), note: $("#e-note", el).value.trim() };
       if (id) { update(id, fields); toast("Saved"); openPlace(id); return; }
       const w = where();
       const place = { id: `u${Date.now().toString(36)}`, ...fields, status: "To visit", outOfBangalore: false, addedBy: currentName(), addedAt: Date.now(),
@@ -487,7 +525,7 @@ function openNeedsLocation() {
   openSheet(`
     <div class="sheet-head"><h3>Places without a pin</h3><button class="icon-btn" data-close aria-label="Close">${icon("x")}</button></div>
     <p class="muted small" style="margin-bottom:6px">Chains, places with several outlets and ideas without a venue have no single spot. Add a location to any you want on the map.</p>
-    <ul class="list">${list.map(rowHtml).join("")}</ul>`, (el) => {
+    <ul class="list">${list.map((p) => rowHtml(p, { flag: false })).join("")}</ul>`, (el) => {
     $(".list", el).addEventListener("click", (e) => { const r = e.target.closest(".row"); if (r) openFix(r.dataset.id); });
   });
 }
@@ -528,7 +566,7 @@ async function findExactPins(el) {
     await new Promise((r) => setTimeout(r, 1100)); // be polite: about one request a second
   }
   finding = false;
-  if (document.body.contains(out)) out.textContent = `Done: exact pins for ${found} of ${done} places. Export to keep them in places.json.`;
+  if (document.body.contains(out)) out.textContent = `Done: exact pins for ${found} of ${done} places. Download your places to keep them.`;
 }
 
 /* ---------- Settings, export and import ---------- */
@@ -541,16 +579,17 @@ function openSettings() {
   openSheet(`
     <div class="sheet-head"><h3>Settings</h3><button class="icon-btn" data-close aria-label="Close">${icon("x")}</button></div>
     <div class="field"><p class="label">Names</p>
-      <div class="who">${saved.names.map((n, i) => `<label class="who-btn ${saved.me === i ? "on" : ""}"><input type="radio" name="me" value="${i}" ${saved.me === i ? "checked" : ""} style="width:auto;flex:none"><input class="nm" data-i="${i}" value="${esc(n)}" aria-label="Name ${i + 1}"></label>`).join("")}</div>
-      <p class="muted small" style="margin-top:6px">The ticked name is you on this device.</p></div>
-    <div class="field" style="border-top:1px dashed var(--line);padding-top:12px"><p class="label">Exact pins</p>
-      <p class="small" style="margin:0 0 8px">${approx} places have an approximate pin and ${noPin} have none. This looks each one up in OpenStreetMap's free search, about one per second, and keeps the pin only when the name matches nearby.</p>
+      <div class="who">${saved.names.map((n, i) => `<label class="who-btn ${saved.me === i ? "on" : ""}"><input type="radio" name="me" value="${i}" ${saved.me === i ? "checked" : ""} class="radio"><input class="nm" data-i="${i}" value="${esc(n)}" aria-label="Name ${i + 1}"></label>`).join("")}</div>
+      <p class="muted small gap">The selected name is you on this device.</p></div>
+    <div class="group"><h4>Exact pins</h4>
+      <p class="body">${approx} places are pinned to the middle of their area, and ${noPin} have no pin. This looks each one up by name and moves the pin when it finds a match. Keep this open while it runs, about ${Math.max(1, Math.round(approx * 1.5 / 60))} minutes.</p>
       <button class="btn block" data-find>${icon("map-pin-check")} Find exact pins</button>
-      <p class="muted small" id="find-status" style="margin-top:6px"></p></div>
-    <div class="field" style="border-top:1px dashed var(--line);padding-top:12px"><p class="label">Your data</p>
-      <p class="small" style="margin:0 0 8px">${changed ? `${changed} change${changed === 1 ? "" : "s"} saved on this device only.` : "No changes on this device yet."} Export to get a new places.json with everything in it; replace the file in your GitHub repository to share it with each other.</p>
-      <div class="actions"><button class="btn primary" data-export>${icon("download")} Export places.json</button><label class="btn">${icon("upload")} Import<input type="file" accept=".json,application/json" id="import" hidden></label></div>
-      ${changed ? `<button class="link" data-reset style="margin-top:8px">${icon("trash")} Undo all changes on this device</button>` : ""}</div>
+      <p class="muted small" id="find-status" role="status"></p></div>
+    <div class="group"><h4>Your changes</h4>
+      <p class="body">${changed ? `${changed} change${changed === 1 ? " is" : "s are"} saved on this device only.` : "You haven't changed anything on this device yet."}</p>
+      <div class="actions even"><button class="btn" data-export>${icon("download")} Download places</button><label class="btn" tabindex="0">${icon("upload")} Load a file<input type="file" accept=".json,application/json" id="import" hidden></label></div>
+      <details class="help"><summary>How do we both see the changes?</summary><p>Download your places, then upload that file to your GitHub repository in place of places.json. Everyone who opens Findlore will then see it.</p></details>
+      ${changed ? `<button class="link" data-reset>${icon("trash")} Undo all changes on this device</button>` : ""}</div>
     <p class="muted small">Map © OpenStreetMap contributors · tiles by OpenFreeMap · search by Photon. Made by Riddi.</p>`, (el) => {
     $$(".nm", el).forEach((inp) => inp.addEventListener("change", () => { saved.names[+inp.dataset.i] = inp.value.trim() || saved.names[+inp.dataset.i]; persist(); }));
     $$("input[name=me]", el).forEach((r) => r.addEventListener("change", () => { saved.me = +r.value; persist(); $$(".who-btn", el).forEach((b, i) => b.classList.toggle("on", i === saved.me)); }));
@@ -690,18 +729,34 @@ const ART = {
 
   hero: (type) => {
     const s = {
-      "Eat": `<circle cx="170" cy="22" r="30" fill="#FBD3C4"/>
+      "Bowl": `<circle cx="170" cy="22" r="30" fill="#FBD3C4"/>
         <path d="M62 70 Q100 104 138 70 Z" fill="#fff" stroke="#B4482A" stroke-width="1.6"/>
         <path d="M66 70 Q100 56 134 70" fill="#FBD3C4" stroke="#B4482A" stroke-width="1.4"/>
         <path d="M104 64 L132 30 M112 66 L140 34" stroke="#B4482A" stroke-width="2" stroke-linecap="round"/>
-        <path d="M88 50 q3 -6 0 -12 M98 48 q3 -6 0 -12" stroke="#E7A992" stroke-width="1.5" fill="none" stroke-linecap="round"/>
-        <path d="M44 44 c-3 -4 -9 -1 -6 3 l6 6 l6 -6 c3 -4 -3 -7 -6 -3z" fill="#F4A3B8"/>`,
+        <path d="M88 50 q3 -6 0 -12 M98 48 q3 -6 0 -12" stroke="#E7A992" stroke-width="1.5" fill="none" stroke-linecap="round"/>`,
+      "Plate": `<circle cx="34" cy="106" r="30" fill="#FBD3C4"/>
+        <circle cx="100" cy="64" r="32" fill="#fff" stroke="#B4482A" stroke-width="1.6"/><circle cx="100" cy="64" r="21" fill="#FBD3C4"/>
+        <path d="M54 36 V52 M49 36 V46 Q49 52 54 52 Q59 52 59 46 V36 M54 52 V94" stroke="#B4482A" stroke-width="2" fill="none" stroke-linecap="round"/>
+        <path d="M146 94 V36 Q155 46 153 66 H146" stroke="#B4482A" stroke-width="2" fill="#fff" stroke-linecap="round" stroke-linejoin="round"/>`,
+      "Pizza": `<circle cx="168" cy="26" r="28" fill="#FBD3C4"/>
+        <path d="M62 42 Q100 22 138 42 L100 106 Z" fill="#FCD9A0" stroke="#B4482A" stroke-width="1.6" stroke-linejoin="round"/>
+        <path d="M58 42 Q100 18 142 42" stroke="#B4482A" stroke-width="7" fill="none" stroke-linecap="round"/><path d="M58 42 Q100 18 142 42" stroke="#F0B27A" stroke-width="4" fill="none" stroke-linecap="round"/>
+        <circle cx="88" cy="54" r="6" fill="#D85A30"/><circle cx="112" cy="52" r="5" fill="#D85A30"/><circle cx="101" cy="75" r="5.5" fill="#D85A30"/><path d="M98 60 l5 3 M86 68 l4 -2" stroke="#4C7A18" stroke-width="2" stroke-linecap="round"/>`,
+      "Burger": `<circle cx="32" cy="28" r="28" fill="#FBD3C4"/>
+        <path d="M66 58 Q68 32 100 32 Q132 32 134 58 Z" fill="#F0B27A" stroke="#B4482A" stroke-width="1.6" stroke-linejoin="round"/>
+        <path d="M88 44 l4 -2 M102 40 l4 1 M114 48 l4 -1" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+        <path d="M62 64 q6 7 12 0 t13 0 t13 0 t13 0 t13 0 t12 0" stroke="#7FB46A" stroke-width="4" fill="none" stroke-linecap="round"/>
+        <rect x="66" y="70" width="68" height="10" rx="5" fill="#B4482A"/><path d="M66 85 H134 Q134 98 122 98 H78 Q66 98 66 85 Z" fill="#F0B27A" stroke="#B4482A" stroke-width="1.6" stroke-linejoin="round"/>`,
+      "Beer": `<circle cx="168" cy="98" r="30" fill="#FBD3C4"/>
+        <path d="M78 46 H118 L115 100 H81 Z" fill="#FCD9A0" stroke="#B4482A" stroke-width="1.6" stroke-linejoin="round"/>
+        <path d="M117 56 H128 Q134 56 133 63 L131 80 Q130 86 124 86 H116" stroke="#B4482A" stroke-width="1.6" fill="none"/>
+        <path d="M76 48 Q70 38 80 35 Q84 24 96 29 Q106 22 112 32 Q124 34 120 48 Z" fill="#fff" stroke="#B4482A" stroke-width="1.6" stroke-linejoin="round"/>
+        <path d="M90 60 V88 M99 60 V88 M108 60 V88" stroke="#E9B565" stroke-width="2.4" stroke-linecap="round"/>`,
       "Café": `<circle cx="30" cy="24" r="26" fill="#F8E0B4"/>
         <rect x="76" y="48" width="44" height="38" rx="8" fill="#fff" stroke="#9A6512" stroke-width="1.6"/>
         <path d="M120 58 q14 4 0 16" stroke="#9A6512" stroke-width="1.6" fill="none"/>
         <path d="M86 40 q4 -8 0 -16 M98 40 q4 -8 0 -16 M110 40 q4 -8 0 -16" stroke="#D6B98A" stroke-width="1.6" fill="none" stroke-linecap="round"/>
-        <ellipse cx="98" cy="92" rx="34" ry="5" fill="#F3DDB2"/>
-        <path d="M150 70 c-3 -4 -9 -1 -6 3 l6 6 l6 -6 c3 -4 -3 -7 -6 -3z" fill="#F4A3B8"/>`,
+        <ellipse cx="98" cy="92" rx="34" ry="5" fill="#F3DDB2"/>`,
       "Activity": `<circle cx="168" cy="26" r="28" fill="#DCD8FB"/>
         <path d="M70 92 L96 40 L122 92 Z" fill="#fff" stroke="#5A50C2" stroke-width="1.6"/>
         <circle cx="60" cy="34" r="4" fill="#F4A3B8"/><circle cx="140" cy="30" r="3.5" fill="#FCD9A0"/><circle cx="150" cy="62" r="4" fill="#9FE1CB"/>
@@ -736,8 +791,9 @@ async function start() {
   wire();
   setView(window.matchMedia("(min-width: 900px)").matches ? "list" : "map");
   try {
-    const res = await fetch("places.json", { cache: "no-cache" });
-    base = await res.json();
+    // The single-file version carries its places inside the page.
+    if (window.FINDLORE_PLACES) base = window.FINDLORE_PLACES;
+    else base = await (await fetch("places.json", { cache: "no-cache" })).json();
   } catch {
     toast("Couldn't load places.json");
     base = [];

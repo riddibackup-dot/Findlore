@@ -18,7 +18,7 @@
       <div class="brand"><span class="brand-mark" data-icon="map-pin-pin"></span>Findlore</div>
       <label class="search">
         <span data-icon="search"></span>
-        <input id="search" type="search" placeholder="Search places, cuisines, areas" autocomplete="off">
+        <input id="search" type="search" placeholder="Search places" aria-label="Search places, cuisines and areas" autocomplete="off">
       </label>
       <button class="icon-btn" id="open-filters" aria-label="Filters"><span data-icon="adjustments-horizontal"></span><span class="dot" id="filter-dot" hidden></span></button>
       <button class="btn primary desktop-only" id="add-desktop"><span data-icon="plus"></span>Add a place</button>
@@ -35,7 +35,7 @@
           <h2 id="list-title">Places</h2>
           <button class="link" id="sort-btn"><span data-icon="arrows-sort"></span><span id="sort-label">A to Z</span></button>
         </div>
-        <button class="banner warn" id="needs-banner" hidden>
+        <button class="banner soft" id="needs-banner" hidden>
           <span class="mini-art" id="needs-art"></span>
           <span id="needs-text"></span>
           <span data-icon="chevron-right" class="push"></span>
@@ -51,6 +51,7 @@
           <span>Tap the map where <b id="pick-name"></b> is</span>
           <button class="btn small" id="pick-cancel">Cancel</button>
         </div>
+        <p class="map-key">Dashed pins are approximate</p>
         <div class="preview" id="preview" hidden></div>
         <div class="map-error" id="map-error" hidden>The map couldn't load. Check your connection; the list still works.</div>
       </section>
@@ -76,8 +77,8 @@
     <div class="welcome-card">
       <div id="welcome-art"></div>
       <h1>Findlore</h1>
-      <p class="muted">Your places, one shared map</p>
-      <p class="label center">Who are you?</p>
+      <p class="lede">The places you both want to try in Bangalore, on one map.</p>
+      <h2>Who are you?</h2>
       <div class="who" id="who"></div>
       <button class="btn primary block" id="welcome-go">Let's go</button>
       <p class="muted small center">You can change names anytime in settings.</p>
